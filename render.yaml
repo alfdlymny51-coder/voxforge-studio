@@ -1,15 +1,8 @@
 services:
   - type: web
     name: voxforge-backend
-    runtime: python
-    rootDir: backend
-    buildCommand: pip install -r requirements.txt
-    startCommand: >
-      PYTHONPATH=/opt/render/project/src
-      uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    runtime: docker
     envVars:
-      - key: PYTHONPATH
-        value: /opt/render/project/src
       - key: VOXFORGE_DATA_DIR
         value: /tmp/voxforge_data
       - key: VOXFORGE_DB_PATH
