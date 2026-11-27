@@ -41,6 +41,7 @@ class SynthesisResponse(BaseModel):
     download_url: str
     duration_hint_chars: int
     architecture: str
+    engine: str = Field(default="mock", description="mock = educational tone, xtts = real neural speech")
     watermarked: bool
     guardrail_severity: str
     metrics: Dict[str, Any]

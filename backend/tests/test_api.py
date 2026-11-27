@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import io
+import json
 import os
 import tempfile
 import time
 import wave
+import zipfile
 from pathlib import Path
 
 import numpy as np
@@ -38,6 +40,27 @@ def _make_sine_wav(freq_hz: float = 160.0, duration_sec: float = 1.5, sr: int = 
 def client():
     with TestClient(app) as c:
         yield c
+
+
+def _make_xtts_model_zip() -> bytes:
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as zf:
+        zf.writestr(
+            "voice_profile.json",
+            json.dumps(
+                {
+                    "engine": "xtts",
+                    "language": "ar",
+                    "checkpoint": "best_model.pth",
+                    "config": "config.json",
+                    "vocab": "vocab.json",
+                    "speaker_ref": "reference.wav",
+                }
+            ),
+        )
+        for name in ("best_model.pth", "config.json", "vocab.json", "reference.wav"):
+            zf.writestr(name, b"dummy")
+    return buf.getvalue()
 
 
 def test_health_and_architectures(client: TestClient):
@@ -133,3 +156,26 @@ def test_full_voice_cloning_and_guardrails_flow(client: TestClient):
     alerts = client.get("/api/alerts").json()
     assert len(alerts) >= 1
     assert alerts[0]["blocked"] == 1
+
+
+def test_import_real_xtts_model_bundle(client: TestClient):
+    p = client.post("/api/projects", json={"name": "Real XTTS", "speaker_name": "Test Speaker"})
+    pid = p.json()["id"]
+    client.post(
+        f"/api/projects/{pid}/consent",
+        data={"signer_name": "Test Speaker", "consent_phrase": "I consent to cloning.", "agreed": "true"},
+    )
+
+    bad = client.post(f"/api/projects/{pid}/model/import", files={"file": ("bad.zip", b"not a zip", "application/zip")})
+    assert bad.status_code == 400
+
+    ok = client.post(
+        f"/api/projects/{pid}/model/import",
+        files={"file": ("model.zip", _make_xtts_model_zip(), "application/zip")},
+    )
+    assert ok.status_code == 201
+    assert ok.json()["engine"] == "xtts"
+
+    project = client.get(f"/api/projects/{pid}").json()
+    assert project["status"] == "ready"
+    assert project["metrics"]["engine"] == "xtts"

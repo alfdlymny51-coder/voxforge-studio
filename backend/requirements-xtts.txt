@@ -1,0 +1,6 @@
+# Optional: real XTTS-v2 inference (the base requirements.txt stays lightweight).
+# Python 3.10-3.14. CPU works but is slow; CUDA is strongly recommended.
+coqui-tts>=0.27
+torch>=2.2
+torchaudio>=2.2
+soundfile>=0.12

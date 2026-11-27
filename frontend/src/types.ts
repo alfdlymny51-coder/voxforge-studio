@@ -9,6 +9,7 @@ export interface Project {
   architecture: string;
   model_path: string;
   metrics?: {
+    engine?: string;
     final_loss?: number;
     speaker_cosine_similarity?: number;
     estimated_mos?: number;
@@ -72,6 +73,7 @@ export interface SynthesisResult {
   download_url: string;
   duration_hint_chars: number;
   architecture: string;
+  engine?: string;
   watermarked: boolean;
   guardrail_severity: string;
 }

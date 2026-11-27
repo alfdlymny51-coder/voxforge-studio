@@ -72,6 +72,10 @@ abbasdeep/
 
 ---
 
+## تدريب صوت حقيقي (Real Training)
+
+> التدريب المدمج في `backend/models/pipeline/trainer.py` هو **محاكاة تعليمية** على CPU ولا ينتج كلاماً حقيقياً (الناتج طنين). للتدريب الفعلي استخدم دليل [Real Training](docs/REAL_TRAINING.md): دفتر Colab على GPU + XTTS-v2، ثم ارفع ملف ZIP للنموذج من تبويب التدريب عبر `POST /api/projects/{id}/model/import`.
+
 ## التشغيل السريع (Quick Start)
 
 ### 1. عبر Docker Compose (الموصى به)

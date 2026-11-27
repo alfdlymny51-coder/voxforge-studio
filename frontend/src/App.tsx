@@ -49,6 +49,10 @@ const TEXT = {
     trainTitle: "إعدادات المعمارية والتدريب (Fine-Tuning)",
     startTrain: "بدء التدريب",
     downloadModel: "تنزيل النموذج المدرب (.voxmodel)",
+    importModel: "رفع نموذج XTTS حقيقي (ZIP)",
+    mockNotice: "تنبيه: التدريب المدمج في هذا السيرفر تجريبي (محاكاة) ولا ينتج كلاماً حقيقياً. للتدريب الفعلي استخدم دفتر Colab ثم ارفع ملف ZIP هنا. استنتاج XTTS على CPU بطيء جداً.",
+    realEngine: "محرك حقيقي (XTTS-v2)",
+    mockEngine: "محرك تجريبي (طنين فقط)",
     synthTitle: "توليد الصوت والمعاينة",
     synthText: "النص المراد تحويله إلى صوت",
     generate: "توليد الصوت",
@@ -77,6 +81,10 @@ const TEXT = {
     trainTitle: "ML Architecture & Fine-Tuning",
     startTrain: "Start Fine-Tuning",
     downloadModel: "Download Trained Model (.voxmodel)",
+    importModel: "Upload real XTTS model (ZIP)",
+    mockNotice: "Notice: built-in training on this server is an educational mock and cannot produce real speech. Use the Colab notebook, then upload the ZIP here. XTTS inference on CPU is very slow.",
+    realEngine: "Real engine (XTTS-v2)",
+    mockEngine: "Demo engine (tone only)",
     synthTitle: "Voice Synthesis & Preview",
     synthText: "Text to synthesize",
     generate: "Generate Speech",
@@ -117,6 +125,7 @@ export default function App() {
   const [epochs, setEpochs] = useState(20);
   const [lr, setLr] = useState(0.0005);
   const [job, setJob] = useState<TrainingJob | null>(null);
+  const [importing, setImporting] = useState(false);
 
   // Synthesis state
   const [synthText, setSynthText] = useState("مرحباً بكم في منصة VoxForge Studio لاستنساخ الصوت بجودة عالية.");
@@ -269,6 +278,24 @@ export default function App() {
       };
     } catch (err) {
       setError((err as Error).message);
+    }
+  };
+
+  const handleImportModel = async (file: File | undefined) => {
+    if (!activeProject || !file) return;
+    setError(null);
+    setInfo(null);
+    setImporting(true);
+    try {
+      const res = await api.importModel(activeProject.id, file);
+      await refreshSelected(activeProject.id);
+      await refreshProjects();
+      await refreshCompliance();
+      setInfo(`XTTS model imported (${res.language}). You can now synthesize real speech.`);
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setImporting(false);
     }
   };
 
@@ -528,6 +555,9 @@ export default function App() {
                   <h3>
                     <Cpu size={18} color="#8b5cf6" /> {t.trainTitle}
                   </h3>
+                  <div className="banner-info" style={{ marginBottom: "1rem", fontSize: "0.83rem" }}>
+                    {t.mockNotice}
+                  </div>
                   <div className="form-grid" style={{ marginBottom: "1rem" }}>
                     <div className="field">
                       <label>ML Architecture</label>
@@ -578,6 +608,15 @@ export default function App() {
                         <Download size={15} /> {t.downloadModel}
                       </a>
                     )}
+                    <label className="btn btn-secondary" style={{ cursor: "pointer" }}>
+                      <Upload size={15} /> {importing ? "..." : t.importModel}
+                      <input
+                        type="file"
+                        accept=".zip,application/zip"
+                        style={{ display: "none" }}
+                        onChange={(e) => handleImportModel(e.target.files?.[0])}
+                      />
+                    </label>
                   </div>
 
                   {job && (
@@ -652,7 +691,7 @@ export default function App() {
                     <div className="field">
                       <label>Vocoder Quality</label>
                       <select className="select" value={quality} onChange={(e) => setQuality(e.target.value)}>
-                        <option value="high">High (HiFi-GAN 22.05kHz)</option>
+                        <option value="high">High</option>
                         <option value="standard">Standard (Fast)</option>
                       </select>
                     </div>
@@ -670,6 +709,9 @@ export default function App() {
                           <Download size={15} /> {t.downloadWav}
                         </a>
                         <span className="pill ok">Watermarked: VOXFORGE_AI_SYNTH</span>
+                        <span className={`pill ${synthResult.engine === "xtts" ? "ok" : "warn"}`}>
+                          {synthResult.engine === "xtts" ? t.realEngine : t.mockEngine}
+                        </span>
                       </div>
                     </div>
                   )}

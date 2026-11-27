@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 import asyncio
+import io
 import json
+import shutil
 import sys
 import threading
 import uuid
+import zipfile
 from pathlib import Path
 from typing import Any, Dict, List
 
@@ -46,6 +49,13 @@ from models.pipeline.preprocess import preprocess_audio_bytes
 from models.pipeline.speaker_encoder import extract_speaker_embedding
 from models.pipeline.synthesizer import synthesize_speech
 from models.pipeline.trainer import run_fine_tuning
+from models.pipeline.xtts_synthesizer import (
+    XTTSUnavailable,
+    is_available as xtts_is_available,
+    read_manifest as read_xtts_manifest,
+    resolve_model_paths as resolve_xtts_model_paths,
+    synthesize_xtts,
+)
 
 app = FastAPI(
     title="VoxForge Studio API",
@@ -96,6 +106,7 @@ def health() -> Dict[str, Any]:
         "encryption": "fernet-aes128-hmac-sha256",
         "gpu_available": gpu_available,
         "gpu_name": gpu_name,
+        "xtts_available": xtts_is_available()[0],
         "timestamp": utc_now(),
     }
 
@@ -458,15 +469,33 @@ def synthesize(project_id: str, payload: SynthesizeRequest, request: Request) ->
     if not model_path.exists():
         raise HTTPException(status_code=404, detail="Trained model artifact missing on disk.")
     bundle = json.loads(model_path.read_text(encoding="utf-8"))
+    engine = str(bundle.get("engine", "mock"))
 
-    wav_bytes = synthesize_speech(
-        text=payload.text,
-        speaker_profile=bundle["speaker_profile"],
-        speed=payload.speed,
-        pitch_shift=payload.pitch_shift,
-        temperature=payload.temperature,
-        quality=payload.quality,
-    )
+    if engine == "xtts":
+        try:
+            wav_bytes = synthesize_xtts(
+                text=payload.text,
+                model_dir=Path(bundle["model_dir"]),
+                language=bundle.get("language"),
+                speed=payload.speed,
+                pitch_shift=payload.pitch_shift,
+                temperature=payload.temperature,
+            )
+        except (XTTSUnavailable, KeyError, OSError) as exc:
+            raise HTTPException(
+                status_code=503,
+                detail=f"XTTS model cannot be used: {exc}. Install coqui-tts + torch in the backend environment.",
+            ) from exc
+    else:
+        # Legacy educational placeholder: harmonic tone, not real speech.
+        wav_bytes = synthesize_speech(
+            text=payload.text,
+            speaker_profile=bundle["speaker_profile"],
+            speed=payload.speed,
+            pitch_shift=payload.pitch_shift,
+            temperature=payload.temperature,
+            quality=payload.quality,
+        )
 
     synth_id = f"syn_{uuid.uuid4().hex[:10]}"
     out_wav = SYNTH_OUTPUT_DIR / f"{synth_id}.wav"
@@ -486,9 +515,10 @@ def synthesize(project_id: str, payload: SynthesizeRequest, request: Request) ->
         download_url=f"/api/audio/{synth_id}?download=true",
         duration_hint_chars=len(payload.text),
         architecture=bundle.get("architecture", "sv2tts"),
+        engine=engine,
         watermarked=True,
         guardrail_severity=guard.severity,
-        metrics=bundle.get("metrics", {}),
+        metrics={**bundle.get("metrics", {}), "engine": engine},
     )
 
 
@@ -505,8 +535,83 @@ def get_synthesized_audio(synthesis_id: str, download: bool = False) -> Response
     return FileResponse(path, media_type="audio/wav", headers=headers)
 
 
+@app.post("/api/projects/{project_id}/model/import", status_code=201)
+async def import_xtts_model(
+    project_id: str,
+    request: Request,
+    file: UploadFile = File(...),
+) -> Dict[str, Any]:
+    """Import a real XTTS-v2 model zip produced by scripts/train_xtts.py on a GPU runner."""
+    with get_conn() as conn:
+        proj = conn.execute("SELECT id, consent_verified FROM projects WHERE id = ?", (project_id,)).fetchone()
+        if not proj:
+            raise HTTPException(status_code=404, detail="Project not found")
+        if not proj["consent_verified"]:
+            raise HTTPException(status_code=403, detail="Speaker consent verification is required.")
+
+    raw = await file.read()
+    if not raw:
+        raise HTTPException(status_code=400, detail="Empty model archive")
+    if len(raw) > 2 * 1024 * 1024 * 1024:
+        raise HTTPException(status_code=413, detail="Model archive is too large (2 GB limit)")
+
+    try:
+        archive = zipfile.ZipFile(io.BytesIO(raw))
+    except zipfile.BadZipFile as exc:
+        raise HTTPException(status_code=400, detail=f"Invalid ZIP archive: {exc}") from exc
+
+    names = archive.namelist()
+    for name in names:
+        candidate = Path(name)
+        if candidate.is_absolute() or ".." in candidate.parts:
+            raise HTTPException(status_code=400, detail=f"Unsafe path in archive: {name}")
+
+    target_dir = MODELS_OUTPUT_DIR / "xtts" / f"{project_id}_{uuid.uuid4().hex[:8]}"
+    target_dir.mkdir(parents=True, exist_ok=True)
+    try:
+        archive.extractall(target_dir)
+        manifest = read_xtts_manifest(target_dir)
+        resolve_xtts_model_paths(target_dir, manifest)
+    except (XTTSUnavailable, OSError, zipfile.BadZipFile) as exc:
+        shutil.rmtree(target_dir, ignore_errors=True)
+        raise HTTPException(status_code=400, detail=f"Invalid XTTS model bundle: {exc}") from exc
+    finally:
+        archive.close()
+
+    bundle = {
+        "format": "voxforge-xtts-v1",
+        "engine": "xtts",
+        "architecture": "xtts_v2",
+        "project_id": project_id,
+        "model_dir": str(target_dir),
+        "language": manifest.get("language", "ar"),
+        "metrics": {
+            "engine": "xtts",
+            "epochs_trained": manifest.get("epochs_trained"),
+            "source": manifest.get("source", "gpu_finetune"),
+            "final_loss": manifest.get("final_loss"),
+        },
+    }
+    bundle_path = MODELS_OUTPUT_DIR / f"{project_id}.voxmodel"
+    bundle_path.write_text(json.dumps(bundle, indent=2, ensure_ascii=False), encoding="utf-8")
+
+    with get_conn() as conn:
+        conn.execute(
+            "UPDATE projects SET status = 'ready', architecture = 'xtts_v2', model_path = ?, metrics_json = ? WHERE id = ?",
+            (str(bundle_path), json.dumps(bundle["metrics"]), project_id),
+        )
+    log_audit("XTTS_MODEL_IMPORTED", project_id=project_id, actor_ip=_client_ip(request), details={"model_dir": str(target_dir)})
+    return {
+        "project_id": project_id,
+        "status": "ready",
+        "engine": "xtts",
+        "language": bundle["language"],
+        "model_dir": str(target_dir),
+    }
+
+
 @app.get("/api/projects/{project_id}/model/download")
-def download_model(project_id: str, request: Request) -> FileResponse:
+def download_model(project_id: str, request: Request) -> Response:
     with get_conn() as conn:
         proj = conn.execute("SELECT model_path, name FROM projects WHERE id = ?", (project_id,)).fetchone()
         if not proj or not proj["model_path"]:
@@ -515,6 +620,23 @@ def download_model(project_id: str, request: Request) -> FileResponse:
     if not path.exists():
         raise HTTPException(status_code=404, detail="Model file missing")
     log_audit("MODEL_DOWNLOADED", project_id=project_id, actor_ip=_client_ip(request))
+
+    bundle = json.loads(path.read_text(encoding="utf-8"))
+    if bundle.get("engine") == "xtts":
+        model_dir = Path(bundle["model_dir"])
+        if not model_dir.is_dir():
+            raise HTTPException(status_code=404, detail="XTTS model directory missing")
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
+            for item in sorted(model_dir.rglob("*")):
+                if item.is_file():
+                    zf.write(item, item.relative_to(model_dir))
+        return Response(
+            content=buf.getvalue(),
+            media_type="application/zip",
+            headers={"Content-Disposition": f'attachment; filename="{project_id}_xtts.zip"'},
+        )
+
     return FileResponse(path, media_type="application/json", filename=f"{project_id}.voxmodel")
 
 

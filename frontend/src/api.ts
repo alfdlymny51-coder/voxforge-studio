@@ -65,6 +65,14 @@ export const api = {
       body: JSON.stringify(body),
     }),
   getJob: (jobId: string) => request<TrainingJob>(`/api/jobs/${jobId}`),
+  importModel: (projectId: string, file: File) => {
+    const fd = new FormData();
+    fd.append("file", file);
+    return request<{ engine: string; status: string; language: string }>(
+      `/api/projects/${projectId}/model/import`,
+      { method: "POST", body: fd }
+    );
+  },
   synthesize: (
     projectId: string,
     body: { text: string; speed: number; pitch_shift: number; temperature: number; quality: string }

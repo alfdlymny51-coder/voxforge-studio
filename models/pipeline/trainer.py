@@ -27,11 +27,12 @@ def run_fine_tuning(
     step_delay_sec: float = 0.08,
 ) -> Dict[str, object]:
     """
-    Execute speaker adaptation / fine-tuning and export a portable .voxmodel bundle.
+    EDUCATIONAL MOCK - no neural network is trained here.
 
-    When PyTorch + GPU checkpoints are attached in a GPU runner, this hook delegates
-    to the CUDA trainer; in lightweight/CPU environments it performs acoustic speaker
-    profile optimization and mel-centroid alignment.
+    This loop only derives a speaker profile (embedding centroid / F0 / spectral
+    centroid) and draws a smooth loss curve.  For real fine-tuning use
+    ``scripts/train_xtts.py`` on a GPU and import the resulting model with
+    ``POST /api/projects/{id}/model/import``.
     """
     epochs = max(1, min(epochs, 200))
     centroid_embedding = average_embeddings(sample_embeddings)
@@ -63,6 +64,8 @@ def run_fine_tuning(
 
     model_bundle = {
         "format": "voxforge-model-v1",
+        "engine": "mock",
+        "disclaimer": "Educational simulation: no neural network was trained; synthesis is a harmonic tone.",
         "project_id": project_id,
         "architecture": architecture,
         "epochs_trained": epochs,
