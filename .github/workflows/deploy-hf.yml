@@ -1,0 +1,53 @@
+name: Deploy Backend to Hugging Face Spaces
+
+on:
+  push:
+    branches: ["main"]
+    paths:
+      - "backend/**"
+  workflow_dispatch:
+
+jobs:
+  deploy-to-hf:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          lfs: true
+
+      - name: Push backend to Hugging Face Space
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          HF_USERNAME: ${{ vars.HF_USERNAME }}
+          SPACE_NAME: ${{ vars.HF_SPACE_NAME }}
+        run: |
+          # Install HF CLI
+          pip install huggingface_hub
+
+          # Configure git
+          git config --global user.email "action@github.com"
+          git config --global user.name "GitHub Actions"
+
+          # Clone the HF Space repo
+          git clone https://user:${HF_TOKEN}@huggingface.co/spaces/${HF_USERNAME}/${SPACE_NAME} hf_space
+          cd hf_space
+
+          # Copy backend files
+          rsync -av --delete \
+            --exclude='.git' \
+            --exclude='__pycache__' \
+            --exclude='*.pyc' \
+            --exclude='.venv' \
+            --exclude='data/' \
+            ../backend/ ./
+
+          # Use the HF-specific Dockerfile
+          if [ -f "Dockerfile.huggingface" ]; then
+            cp Dockerfile.huggingface Dockerfile
+          fi
+
+          # Commit and push
+          git add -A
+          git diff --staged --quiet || git commit -m "sync: update from GitHub $(git -C .. rev-parse --short HEAD)"
+          git push
