@@ -16,9 +16,19 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, Response
 
 # Ensure repository root is importable for `models.pipeline`
+# On Render.com, rootDir=backend so we also check parent and PYTHONPATH
 REPO_ROOT = Path(__file__).resolve().parents[2]
-if str(REPO_ROOT) not in sys.path:
-    sys.path.insert(0, str(REPO_ROOT))
+_BACKEND_ROOT = Path(__file__).resolve().parents[1]
+for _p in [str(REPO_ROOT), str(_BACKEND_ROOT)]:
+    if _p not in sys.path:
+        sys.path.insert(0, _p)
+
+# Also try sibling `models` directory when running from backend/ rootDir (Render)
+_sibling_models = _BACKEND_ROOT.parent / "models"
+if not _sibling_models.exists():
+    _sibling_models = _BACKEND_ROOT / "models"  # fallback: bundled inside backend
+if str(_sibling_models.parent) not in sys.path:
+    sys.path.insert(0, str(_sibling_models.parent))
 
 from app.config import (
     ARCHITECTURES_YAML,

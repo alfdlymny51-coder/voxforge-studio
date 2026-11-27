@@ -1,0 +1,22 @@
+services:
+  - type: web
+    name: voxforge-backend
+    runtime: python
+    rootDir: backend
+    buildCommand: pip install -r requirements.txt
+    startCommand: >
+      PYTHONPATH=/opt/render/project/src
+      uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    envVars:
+      - key: PYTHONPATH
+        value: /opt/render/project/src
+      - key: VOXFORGE_DATA_DIR
+        value: /tmp/voxforge_data
+      - key: VOXFORGE_DB_PATH
+        value: /tmp/voxforge_data/voxforge.db
+      - key: VOXFORGE_CORS_ORIGINS
+        value: "*"
+      - key: VOXFORGE_ENCRYPTION_KEY
+        generateValue: true
+    healthCheckPath: /api/health
+    plan: free
