@@ -1,0 +1,27 @@
+services:
+  backend:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    ports:
+      - "8000:8000"
+    environment:
+      - VOXFORGE_ENCRYPTION_KEY=${VOXFORGE_ENCRYPTION_KEY:-}
+      - VOXFORGE_ALERT_WEBHOOK_URL=${VOXFORGE_ALERT_WEBHOOK_URL:-}
+      - VOXFORGE_CORS_ORIGINS=*
+    volumes:
+      - voxforge_data:/app/backend/data
+    restart: unless-stopped
+
+  frontend:
+    build:
+      context: .
+      dockerfile: frontend/Dockerfile
+    ports:
+      - "3000:80"
+    depends_on:
+      - backend
+    restart: unless-stopped
+
+volumes:
+  voxforge_data:

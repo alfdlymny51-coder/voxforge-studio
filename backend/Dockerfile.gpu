@@ -1,0 +1,23 @@
+FROM nvidia/cuda:12.1.1-runtime-ubuntu22.04
+
+WORKDIR /app
+
+ENV DEBIAN_FRONTEND=noninteractive \
+    PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PYTHONPATH=/app
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    python3.11 python3-pip libsndfile1 ffmpeg && \
+    rm -rf /var/lib/apt/lists/*
+
+COPY backend/requirements.txt /app/backend/requirements.txt
+RUN pip3 install --no-cache-dir -r /app/backend/requirements.txt && \
+    pip3 install --no-cache-dir torch torchaudio --index-url https://download.pytorch.org/whl/cu121
+
+COPY models /app/models
+COPY backend /app/backend
+
+EXPOSE 8000
+
+CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--app-dir", "/app/backend"]

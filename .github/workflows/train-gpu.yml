@@ -1,0 +1,31 @@
+name: GPU Training Pipeline (Self-Hosted Runner)
+
+on:
+  workflow_dispatch:
+    inputs:
+      project_id:
+        description: "Voice Project ID"
+        required: true
+        type: string
+      architecture:
+        description: "ML Architecture (sv2tts | glow_tts | vits)"
+        required: true
+        default: "sv2tts"
+        type: string
+      epochs:
+        description: "Number of fine-tuning epochs"
+        required: true
+        default: "40"
+        type: string
+
+jobs:
+  gpu-train:
+    runs-on: [self-hosted, gpu]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify NVIDIA GPU
+        run: nvidia-smi
+      - name: Run GPU Container Training
+        run: |
+          docker compose -f docker-compose.yml -f docker-compose.gpu.yml up -d backend
+          echo "Triggered GPU fine-tuning for project ${{ inputs.project_id }} using ${{ inputs.architecture }} (${{ inputs.epochs }} epochs)"

@@ -1,0 +1,37 @@
+architectures:
+  sv2tts:
+    id: sv2tts
+    name: "SV2TTS (GE2E + Tacotron 2 + HiFi-GAN)"
+    description: "Three-stage speaker verification to multispeaker TTS with HiFi-GAN neural vocoder. Fast fine-tuning and strong timbre preservation."
+    encoder: "GE2E 3-layer LSTM (256-dim d-vector)"
+    synthesizer: "Tacotron 2 (Location-Sensitive Attention)"
+    vocoder: "HiFi-GAN v1 (22.05 kHz)"
+    min_vram_gb: 8
+    recommended_gpu: "NVIDIA T4 / RTX 3060+"
+    default_epochs: 20
+    default_lr: 0.0005
+    sample_rate: 22050
+  glow_tts:
+    id: glow_tts
+    name: "Glow-TTS + HiFi-GAN"
+    description: "Flow-based non-autoregressive acoustic model with monotonic alignment search. 5x faster synthesis and high stability."
+    encoder: "GE2E / ECAPA-TDNN (256-dim)"
+    synthesizer: "Glow-TTS (12 Coupling Blocks)"
+    vocoder: "HiFi-GAN v1 (22.05 kHz)"
+    min_vram_gb: 12
+    recommended_gpu: "NVIDIA RTX 3080 / A10G"
+    default_epochs: 30
+    default_lr: 0.0003
+    sample_rate: 22050
+  vits:
+    id: vits
+    name: "VITS End-to-End"
+    description: "Conditional Variational Autoencoder with adversarial learning and stochastic duration predictor for highest naturalness (MOS 4.3+)."
+    encoder: "Posterior & Speaker Conditioning Encoder"
+    synthesizer: "VITS Flow + Duration Predictor"
+    vocoder: "Built-in HiFi-GAN Generator"
+    min_vram_gb: 16
+    recommended_gpu: "NVIDIA A10G / V100 / A100"
+    default_epochs: 40
+    default_lr: 0.0002
+    sample_rate: 22050
